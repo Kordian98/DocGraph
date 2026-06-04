@@ -1,0 +1,198 @@
+openapi: 3.1.0
+info:
+  title: PayPulse Core API
+  version: 2.4.0
+  description: Production REST API for webhooks, payouts, and event retrieval.
+servers:
+  - url: https://api.paypulse.io
+paths:
+  /v2/webhooks:
+    post:
+      operationId: createWebhookEndpoint
+      summary: Register a new webhook endpoint
+      description: Registers an HTTPS webhook receiver for selected event types. Requires scope webhooks:write.
+      security:
+        - BearerAuth: [webhooks:write]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUIDv4 idempotency key persisted for 24 hours per ADR-001.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWebhookRequest'
+      responses:
+        '201':
+          description: Webhook endpoint registered successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpoint'
+        '400':
+          description: Invalid payload or non-HTTPS URL (ERR_4095).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Duplicate webhook URL already registered (ERR_4091).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v2/payouts:
+    post:
+      operationId: createPayout
+      summary: Initiate a merchant payout
+      description: Creates an asynchronous payout transfer. Requires scope payouts:write and a mandatory Idempotency-Key header.
+      security:
+        - BearerAuth: [payouts:write]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Mandatory UUIDv4 header preventing duplicate disbursements.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePayoutRequest'
+      responses:
+        '202':
+          description: Payout accepted for asynchronous settlement.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutResponse'
+        '401':
+          description: Missing, expired, or revoked credentials (ERR_4011).
+        '422':
+          description: Insufficient balance or unsupported currency (ERR_4221).
+        '429':
+          description: Merchant rate limit exceeded (ERR_4290).
+  /v2/events/{event_id}:
+    get:
+      operationId: getEventById
+      summary: Retrieve a single event payload and delivery audit log
+      description: Returns the immutable event payload along with up to 8 delivery attempts. Requires scope events:read.
+      security:
+        - BearerAuth: [events:read]
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Event identifier prefixed with evt_.
+        - name: include_attempts
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+          description: Include webhook delivery attempt history.
+      responses:
+        '200':
+          description: Event found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventRecord'
+        '404':
+          description: Event not found or older than 90-day retention window.
+components:
+  schemas:
+    CreateWebhookRequest:
+      type: object
+      required: [url, events]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Must use HTTPS with TLS 1.2+.
+        events:
+          type: array
+          items:
+            type: string
+            enum: [payout.created, payout.settled, payout.failed, account.updated]
+        description:
+          type: string
+          maxLength: 256
+    WebhookEndpoint:
+      type: object
+      properties:
+        id:
+          type: string
+          example: wh_01J9X7K2M4
+        url:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, QUARANTINED, DISABLED]
+        signing_secret:
+          type: string
+          description: Returned only once at creation time.
+    CreatePayoutRequest:
+      type: object
+      required: [amount_minor, currency, destination_account_id]
+      properties:
+        amount_minor:
+          type: integer
+          minimum: 100
+          description: Amount in minor currency units (e.g., 1050 = $10.50).
+        currency:
+          type: string
+          enum: [USD, EUR, GBP]
+        destination_account_id:
+          type: string
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+    PayoutResponse:
+      type: object
+      properties:
+        payout_id:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, PROCESSING, SETTLED, FAILED]
+        estimated_settlement_at:
+          type: string
+          format: date-time
+    EventRecord:
+      type: object
+      properties:
+        event_id:
+          type: string
+        event_type:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        payload:
+          type: object
+        delivery_attempts:
+          type: array
+          items:
+            type: object
+    ErrorResponse:
+      type: object
+      required: [error_code, message, request_id]
+      properties:
+        error_code:
+          type: string
+        message:
+          type: string
+        request_id:
+          type: string
