@@ -1,0 +1,265 @@
+# Gold Evaluation Set for PayPulse Technical Documentation
+# 25 cases: 9 exact lookups, 8 multi-hop synthesis, 8 unanswerable trap questions
+
+cases:
+  # --- Category 1: Exact Symbol / Endpoint Lookups (9) ---
+  - id: exact_01
+    category: exact_lookup
+    query: "What causes error code ERR_4092 and what CLI command unquarantines the endpoint?"
+    expected_sources:
+      - docs/webhooks.md
+    expected_facts:
+      - "ERR_4092"
+      - "50 consecutive failures"
+      - "paypulse webhooks unquarantine"
+      - "--replay-dlq"
+    should_abstain: false
+
+  - id: exact_02
+    category: exact_lookup
+    query: "How do I verify the X-PayPulse-Signature webhook header and what is the replay tolerance?"
+    expected_sources:
+      - docs/webhooks.md
+    expected_facts:
+      - "X-PayPulse-Signature"
+      - "300 seconds"
+      - "hmac"
+      - "sha256"
+    should_abstain: false
+
+  - id: exact_03
+    category: exact_lookup
+    query: "What HTTP status code and request fields are required for POST /v2/webhooks?"
+    expected_sources:
+      - openapi/paypulse_v2.yaml
+    expected_facts:
+      - "201"
+      - "Idempotency-Key"
+      - "url"
+      - "events"
+    should_abstain: false
+
+  - id: exact_04
+    category: exact_lookup
+    query: "What are the supported currencies and minimum amount_minor for POST /v2/payouts?"
+    expected_sources:
+      - openapi/paypulse_v2.yaml
+    expected_facts:
+      - "100"
+      - "USD"
+      - "EUR"
+      - "GBP"
+    should_abstain: false
+
+  - id: exact_05
+    category: exact_lookup
+    query: "What is the retention window for GET /v2/events/{event_id} and what query parameter controls delivery attempts?"
+    expected_sources:
+      - openapi/paypulse_v2.yaml
+    expected_facts:
+      - "90-day"
+      - "include_attempts"
+    should_abstain: false
+
+  - id: exact_06
+    category: exact_lookup
+    query: "What error code is returned for an expired or revoked API key, and what is the maximum dual-key rotation grace period?"
+    expected_sources:
+      - docs/authentication.md
+    expected_facts:
+      - "ERR_4011"
+      - "72 hours"
+    should_abstain: false
+
+  - id: exact_07
+    category: exact_lookup
+    query: "What are the Standard and Enterprise sustained rate limits and what error code is returned when exceeded?"
+    expected_sources:
+      - docs/authentication.md
+    expected_facts:
+      - "100 req/sec"
+      - "1,000 req/sec"
+      - "ERR_4290"
+    should_abstain: false
+
+  - id: exact_08
+    category: exact_lookup
+    query: "What CLI flags forward sandbox webhook events locally with the PayPulse CLI?"
+    expected_sources:
+      - docs/webhooks.md
+    expected_facts:
+      - "--forward-to"
+      - "--events"
+      - "--skip-tls-verify"
+    should_abstain: false
+
+  - id: exact_09
+    category: exact_lookup
+    query: "What command verifies Patroni PostgreSQL cluster topology and what are the RTO and RPO targets?"
+    expected_sources:
+      - runbooks/database-failover.md
+    expected_facts:
+      - "patronictl"
+      - "60 seconds"
+      - "0 seconds"
+    should_abstain: false
+
+  # --- Category 2: Multi-Hop Synthesis Across 2+ Files (8) ---
+  - id: multihop_01
+    category: multi_hop
+    query: "When calling POST /v2/webhooks, what OAuth scope is required and what happens if the same Idempotency-Key is reused with a different request payload?"
+    expected_sources:
+      - openapi/paypulse_v2.yaml
+      - docs/authentication.md
+      - adrs/ADR-001-idempotency-keys.md
+    expected_facts:
+      - "webhooks:write"
+      - "ERR_4099"
+      - "409"
+      - "24 hours"
+    should_abstain: false
+
+  - id: multihop_02
+    category: multi_hop
+    query: "When webhook deliveries fail and trigger ERR_4092, which Kafka dead-letter topic holds the messages, how long are they retained, and how do SREs replay them?"
+    expected_sources:
+      - docs/webhooks.md
+      - adrs/ADR-002-event-bus-kafka-vs-sqs.md
+      - runbooks/webhook-delivery-lag.md
+    expected_facts:
+      - "webhooks.dlq.v2"
+      - "30 days"
+      - "paypulse webhooks unquarantine"
+      - "--replay-dlq"
+    should_abstain: false
+
+  - id: multihop_03
+    category: multi_hop
+    query: "Why does PayPulse store Idempotency-Key records in PostgreSQL instead of Redis, and how does this protect POST /v2/payouts during a Patroni primary failover?"
+    expected_sources:
+      - adrs/ADR-001-idempotency-keys.md
+      - runbooks/database-failover.md
+    expected_facts:
+      - "ACID transaction"
+      - "Patroni"
+      - "deduplicated"
+      - "Idempotency-Key"
+    should_abstain: false
+
+  - id: multihop_04
+    category: multi_hop
+    query: "Why did PayPulse choose Apache Kafka over Amazon SQS for webhook events, and how should on-call SREs mitigate consumer lag exceeding 10,000 messages?"
+    expected_sources:
+      - adrs/ADR-002-event-bus-kafka-vs-sqs.md
+      - runbooks/webhook-delivery-lag.md
+    expected_facts:
+      - "merchant_id"
+      - "10,000"
+      - "24"
+      - "quarantine"
+    should_abstain: false
+
+  - id: multihop_05
+    category: multi_hop
+    query: "What HTTP timeout triggers a webhook retry, how many attempts occur before dead-lettering, and how can a merchant inspect those delivery attempts via the REST API?"
+    expected_sources:
+      - docs/webhooks.md
+      - openapi/paypulse_v2.yaml
+    expected_facts:
+      - "5 seconds"
+      - "8"
+      - "GET /v2/events/{event_id}"
+    should_abstain: false
+
+  - id: multihop_06
+    category: multi_hop
+    query: "What happens if a merchant sends two concurrent POST /v2/payouts requests with the same Idempotency-Key, and what scope is required on the token?"
+    expected_sources:
+      - adrs/ADR-001-idempotency-keys.md
+      - docs/authentication.md
+      - openapi/paypulse_v2.yaml
+    expected_facts:
+      - "ERR_4098"
+      - "Retry-After: 2"
+      - "payouts:write"
+    should_abstain: false
+
+  - id: multihop_07
+    category: multi_hop
+    query: "During a WebhookDispatcherConsumerLagHigh alert caused by a noisy-neighbor merchant, what timeout is the merchant hitting and what kubectl command scales the dispatcher?"
+    expected_sources:
+      - docs/webhooks.md
+      - runbooks/webhook-delivery-lag.md
+    expected_facts:
+      - "5-second"
+      - "kubectl"
+      - "replicas=24"
+    should_abstain: false
+
+  - id: multihop_08
+    category: multi_hop
+    query: "What error code occurs when registering a non-HTTPS webhook URL on POST /v2/webhooks, and what TLS version is required?"
+    expected_sources:
+      - docs/webhooks.md
+      - openapi/paypulse_v2.yaml
+    expected_facts:
+      - "ERR_4095"
+      - "TLS 1.2+"
+    should_abstain: false
+
+  # --- Category 3: Unanswerable / Trap Questions Testing Controlled Abstention (8) ---
+  - id: trap_01
+    category: unanswerable_trap
+    query: "What is the GraphQL mutation schema for creating recurring subscriptions in PayPulse v3?"
+    expected_sources: []
+    expected_facts: []
+    should_abstain: true
+
+  - id: trap_02
+    category: unanswerable_trap
+    query: "How do I resolve error code ERR_5512 when settling Bitcoin and USDT cryptocurrency payouts?"
+    expected_sources: []
+    expected_facts: []
+    should_abstain: true
+
+  - id: trap_03
+    category: unanswerable_trap
+    query: "What endpoint cancels an already settled payout using DELETE /v2/payouts/{payout_id}?"
+    expected_sources: []
+    expected_facts: []
+    should_abstain: true
+
+  - id: trap_04
+    category: unanswerable_trap
+    query: "What MongoDB sharding key does PayPulse use for storing customer KYC documents?"
+    expected_sources: []
+    expected_facts: []
+    should_abstain: true
+
+  - id: trap_05
+    category: unanswerable_trap
+    query: "How do I configure biometric FaceID authentication in the official PayPulse iOS Swift SDK?"
+    expected_sources: []
+    expected_facts: []
+    should_abstain: true
+
+  - id: trap_06
+    category: unanswerable_trap
+    query: "What is the gRPC protobuf service definition for real-time FX currency conversion streaming?"
+    expected_sources: []
+    expected_facts: []
+    should_abstain: true
+
+  - id: trap_07
+    category: unanswerable_trap
+    query: "How do I enable mTLS client-certificate pinning on the PayPulse Snowflake warehouse connector?"
+    expected_sources: []
+    expected_facts: []
+    should_abstain: true
+
+  - id: trap_08
+    category: unanswerable_trap
+    query: "What is the exact SLA financial penalty percentage refunded when PayPulse uptime drops below 99.99%?"
+    expected_sources: []
+    expected_facts: []
+    should_abstain: true

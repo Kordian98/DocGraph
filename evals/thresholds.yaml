@@ -1,0 +1,10 @@
+# CI Quality Gate Thresholds
+# The evaluation runner exits with code 1 if Agentic RAG breaches any threshold below.
+
+thresholds:
+  faithfulness: 0.90
+  answer_relevancy: 0.85
+  context_recall: 0.85
+  refusal_accuracy: 0.90
+  max_avg_cost_usd: 0.05
+  max_p95_latency_ms: 35000.0
