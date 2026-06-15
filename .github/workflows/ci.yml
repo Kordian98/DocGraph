@@ -1,0 +1,101 @@
+name: CI & LLM-as-a-Judge Quality Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  lint-typecheck-test:
+    name: Lint, Type-Check & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Lint with ruff
+        run: uv run ruff check src evals tests
+
+      - name: Static type check with mypy
+        run: uv run mypy src evals
+
+      - name: Run pytest suite
+        run: uv run pytest -v -m "not integration"
+
+  eval-quality-gate:
+    name: Agentic RAG Eval Quality Gate
+    needs: lint-typecheck-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Run Offline Deterministic Evaluation Gate
+        run: |
+          uv run agentic-rag-eval \
+            --offline \
+            --gold-set evals/gold_set.yaml \
+            --thresholds evals/thresholds.yaml \
+            --docs-dir sample_docs \
+            --output-dir evals/reports
+
+      - name: Run Live LLM-as-a-Judge Gate (manual workflow_dispatch only)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          LLM_PROVIDER: openai
+          EMBEDDING_PROVIDER: openai
+        run: |
+          if [ -n "$OPENAI_API_KEY" ]; then
+            uv run agentic-rag-eval \
+              --gold-set evals/gold_set.yaml \
+              --thresholds evals/thresholds.yaml \
+              --docs-dir sample_docs \
+              --output-dir evals/reports
+          else
+            echo "OPENAI_API_KEY secret not set; skipping live LLM-as-a-Judge gate."
+          fi
+
+      - name: Publish Eval Report to GitHub Step Summary
+        if: always()
+        run: |
+          if [ -f evals/reports/latest_report.md ]; then
+            cat evals/reports/latest_report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload Eval Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-reports
+          path: evals/reports/
